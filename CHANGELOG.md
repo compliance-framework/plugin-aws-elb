@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.5](https://github.com/compliance-framework/plugin-aws-elb/compare/v0.1.4...v0.1.5) (2026-12-04)
+
+
+### Bug Fixes
+
+* **deps:** update aws-sdk-go-v2 monorepo ([#48](https://github.com/compliance-framework/plugin-aws-elb/issues/48)) ([f4d5a8d](https://github.com/compliance-framework/plugin-aws-elb/commit/f4d5a8da2c39da25035560a3a86b1bcebb3ed42b))
+
 ## [0.1.4](https://github.com/compliance-framework/plugin-aws-elb/compare/v0.1.3...v0.1.4) (2026-12-02)
 
 
