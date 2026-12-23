@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.5](https://github.com/compliance-framework/plugin-aws-elb/compare/v0.1.4...v0.1.5) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** bump agent to v0.10.0 ([#54](https://github.com/compliance-framework/plugin-aws-elb/issues/54)) ([917844e](https://github.com/compliance-framework/plugin-aws-elb/commit/917844e192e1c1095187be948ecb712d299edf3e))
+* **deps:** update aws-sdk-go-v2 monorepo ([#48](https://github.com/compliance-framework/plugin-aws-elb/issues/48)) ([f4d5a8d](https://github.com/compliance-framework/plugin-aws-elb/commit/f4d5a8da2c39da25035560a3a86b1bcebb3ed42b))
+* **deps:** update aws-sdk-go-v2 monorepo ([#51](https://github.com/compliance-framework/plugin-aws-elb/issues/51)) ([83a5317](https://github.com/compliance-framework/plugin-aws-elb/commit/83a5317a6a3f6a07d897083a33d9383862ec56bc))
+* **deps:** update aws-sdk-go-v2 monorepo ([#53](https://github.com/compliance-framework/plugin-aws-elb/issues/53)) ([b6e21cd](https://github.com/compliance-framework/plugin-aws-elb/commit/b6e21cd3397ccb1334739b90a259573b742170f8))
+* **deps:** update aws-sdk-go-v2 monorepo ([#55](https://github.com/compliance-framework/plugin-aws-elb/issues/55)) ([7c6786e](https://github.com/compliance-framework/plugin-aws-elb/commit/7c6786e7958d391f0bbe68457357000e1eb8cbf9))
+* **deps:** update security fixes (gomod) [security] ([#52](https://github.com/compliance-framework/plugin-aws-elb/issues/52)) ([83f1380](https://github.com/compliance-framework/plugin-aws-elb/commit/83f1380282a0347c5203b445a56388e0571ad49f))
+
 ## [0.1.4](https://github.com/compliance-framework/plugin-aws-elb/compare/v0.1.3...v0.1.4) (2026-12-02)
 
 
