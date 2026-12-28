@@ -1,0 +1,7 @@
+lisa-design:
+- A number AWS did not send is null in the Rego input, not an omitted key: the documented config shape stays complete, and object.get defaults of null treat both alike.
+- Only the two thresholds changed from 0 to null. `port` of listeners and target groups stays 0 when AWS sends none: the policies default to 0 and only test membership in an allow list, so no verdict depends on it.
+- The port is appended to the target-health id as `/<port>`, not `:<port>`: ids already use `/`, and an IPv6 target id contains colons.
+- A target without a port (Lambda) keeps its old id, label set and evidence UUID; it gets no target_port label rather than an empty one.
+- config.target_id and the target_id label stay without the port: allowed_unhealthy_target_ids matches on them.
+- matchEventsToLoadBalancers is unchanged: `<type>/<name>/<lb id>` is part of listener and rule ARNs, so the new events already match, also when the listener is gone.
