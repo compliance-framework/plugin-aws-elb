@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.2.0](https://github.com/compliance-framework/plugin-aws-elb/compare/v0.1.4...v0.2.0) (2026-12-28)
+
+
+### ⚠ BREAKING CHANGES
+
+* the identity of target-health evidence and some verdicts change on the first run after the upgrade.
+    - The target port is now part of the resource id, subject id and
+    evidence UUID of target-health evidence. Every target with a port starts
+    a new evidence stream and a new subject once, and filters on the old
+    `resource_id` no longer match. The old streams are not removed.
+    - Refused calls no longer count as management events. A load balancer
+    whose only event was a refused `ModifyListener` now gets
+    `management_events_missing`, and one whose only recent event was refused
+    can get `management_event_stale`. A refused call without a user identity
+    no longer gives `management_event_unattributable`. This changes verdicts
+    only with `require_management_audit_events` on, which is off by default.
+    - Certificate and rule priority changes now count as management events.
+    They can clear `management_events_missing` and `management_event_stale`,
+    and one without a user identity can give
+    `management_event_unattributable`. This too changes verdicts only with
+    `require_management_audit_events` on.
+    - Successful load balancer deletions now reach the policies. This is
+    unlikely to change a verdict in practice: an event is attached only to a
+    load balancer that AWS still lists, and a deleted one should no longer
+    be listed. It can matter only for `elbv2_asset_disposal` with
+    `require_disposal_audit_events` on, which is off by default.
+    - An absent health check threshold is `null` and no longer turned into
+    `0`. AWS is not known to leave one out, so no verdict is expected to
+    change for real target groups. Its API model marks both thresholds as
+    optional, so custom policies should still handle `null`.
+
+### Bug Fixes
+
+* collect every event the policies judge, and keep absent thresholds and target ports apart ([#57](https://github.com/compliance-framework/plugin-aws-elb/issues/57)) ([72e8daa](https://github.com/compliance-framework/plugin-aws-elb/commit/72e8daae713d0b19a3fc5c19575174358ccbdcf9))
+* **deps:** bump agent to v0.10.0 ([#54](https://github.com/compliance-framework/plugin-aws-elb/issues/54)) ([917844e](https://github.com/compliance-framework/plugin-aws-elb/commit/917844e192e1c1095187be948ecb712d299edf3e))
+* **deps:** update aws-sdk-go-v2 monorepo ([#48](https://github.com/compliance-framework/plugin-aws-elb/issues/48)) ([f4d5a8d](https://github.com/compliance-framework/plugin-aws-elb/commit/f4d5a8da2c39da25035560a3a86b1bcebb3ed42b))
+* **deps:** update aws-sdk-go-v2 monorepo ([#51](https://github.com/compliance-framework/plugin-aws-elb/issues/51)) ([83a5317](https://github.com/compliance-framework/plugin-aws-elb/commit/83a5317a6a3f6a07d897083a33d9383862ec56bc))
+* **deps:** update aws-sdk-go-v2 monorepo ([#53](https://github.com/compliance-framework/plugin-aws-elb/issues/53)) ([b6e21cd](https://github.com/compliance-framework/plugin-aws-elb/commit/b6e21cd3397ccb1334739b90a259573b742170f8))
+* **deps:** update aws-sdk-go-v2 monorepo ([#55](https://github.com/compliance-framework/plugin-aws-elb/issues/55)) ([7c6786e](https://github.com/compliance-framework/plugin-aws-elb/commit/7c6786e7958d391f0bbe68457357000e1eb8cbf9))
+* **deps:** update aws-sdk-go-v2 monorepo ([#56](https://github.com/compliance-framework/plugin-aws-elb/issues/56)) ([fda5081](https://github.com/compliance-framework/plugin-aws-elb/commit/fda508195b1bcf848120594671d1a262794bb838))
+* **deps:** update security fixes (gomod) [security] ([#52](https://github.com/compliance-framework/plugin-aws-elb/issues/52)) ([83f1380](https://github.com/compliance-framework/plugin-aws-elb/commit/83f1380282a0347c5203b445a56388e0571ad49f))
+
 ## [0.1.4](https://github.com/compliance-framework/plugin-aws-elb/compare/v0.1.3...v0.1.4) (2026-12-02)
 
 
