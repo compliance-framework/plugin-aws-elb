@@ -1,3 +1,8 @@
 lisa-design:
 - A DeleteLoadBalancer event with an errorCode is dropped in the collector: events attach only to load balancers AWS still lists, where a deletion event may well be a refused one. Refused listener and rule calls stay in, as before; whether they count as changes is an open question for the user.
 - The identity change of target-health evidence is released as breaking (`!`, 0.1.4 -> 0.2.0 through bump-minor-pre-major).
+
+lisa-addressed:
+- ccf-review: refused DeleteLoadBalancer counted as disposal proof -> dropped by errorCode, with tests.
+- ccf-review: identity change marked breaking (title, footer, README on old streams).
+- ccf-review: every collected event name is in the test table; removing any one fails it.
