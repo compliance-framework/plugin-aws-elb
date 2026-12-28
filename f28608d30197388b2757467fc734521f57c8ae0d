@@ -1,0 +1,4 @@
+lisa-design:
+- Absent health check thresholds (null, not 0) are a safeguard, not a fix for something seen on AWS. A real AWS account returned both for an IP target group and for a Lambda one with health checks disabled, and AWS's sample outputs all have both; only the API model marks them optional. The absent thresholds came from the emulator.
+- Collecting DeleteLoadBalancer is unlikely to change a verdict: events attach only to load balancers AWS still lists, and a deleted one should no longer be listed (AWS's API page does not state it outright). It stays, because the disposal policy reads the name.
+- Confirmed on a real AWS account: the event names SetRulePriorities and AddListenerCertificates, failed calls returned by LookupEvents with an errorCode, one DescribeTargetHealth entry per port. Not tested: a refused DeleteLoadBalancer, permission denials.
