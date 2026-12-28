@@ -5,3 +5,9 @@ lisa-design:
 - A target without a port (Lambda) keeps its old id, label set and evidence UUID; it gets no target_port label rather than an empty one.
 - config.target_id and the target_id label stay without the port: allowed_unhealthy_target_ids matches on them.
 - matchEventsToLoadBalancers is unchanged: `<type>/<name>/<lb id>` is part of listener and rule ARNs, so the new events already match, also when the listener is gone.
+
+lisa-selfreview:
+Pass 1:
+- [nit, CORE-STYLE-001] input_test.go TestTargetOnTwoPortsGivesTwoEvidences: the expected port came out of an inline map literal. Fixed.
+- [question] CloudTrail also records refused calls. A load balancer that still exists and has a DeleteLoadBalancer event may have had that call refused (deletion protection, access denied), and the plugin drops errorCode, so elbv2_asset_disposal accepts it. Same for the six names collected before. For reviewers, not fixed.
+- [question, CORE-REL-001] Should the one-time identity change of target-health evidence be released as breaking (`fix!`, 0.2.0)? For reviewers.
