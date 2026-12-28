@@ -501,10 +501,16 @@ func (c *Collector) collectCloudTrailEvents(ctx context.Context, client CloudTra
 				continue
 			}
 			raw := aws.ToString(event.CloudTrailEvent)
+			payload := parseCloudTrailPayload(raw)
+			// CloudTrail records refused calls too. A refused deletion left the load balancer in
+			// place, so it must not count as evidence of its disposal.
+			if name == "DeleteLoadBalancer" && payload.ErrorCode != "" {
+				continue
+			}
 			events = append(events, CloudTrailEvent{
 				EventName:       name,
 				EventTime:       formatTime(event.EventTime),
-				UserIdentityARN: userIdentityARN(raw),
+				UserIdentityARN: payload.UserIdentity.ARN,
 				Raw:             raw,
 				Resources:       cloudTrailResourceNames(event.Resources),
 			})
@@ -517,19 +523,22 @@ func (c *Collector) collectCloudTrailEvents(ctx context.Context, client CloudTra
 	return events, accumulated
 }
 
-func userIdentityARN(raw string) string {
-	if raw == "" {
-		return ""
-	}
-	var payload struct {
-		UserIdentity struct {
-			ARN string `json:"arn"`
-		} `json:"userIdentity"`
-	}
+// cloudTrailPayload is the part of a CloudTrail event's JSON that the collector reads.
+type cloudTrailPayload struct {
+	UserIdentity struct {
+		ARN string `json:"arn"`
+	} `json:"userIdentity"`
+	// ErrorCode is set only when AWS refused the call or it failed.
+	ErrorCode string `json:"errorCode"`
+}
+
+// parseCloudTrailPayload returns an empty payload when raw is not valid JSON.
+func parseCloudTrailPayload(raw string) cloudTrailPayload {
+	var payload cloudTrailPayload
 	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
-		return ""
+		return cloudTrailPayload{}
 	}
-	return payload.UserIdentity.ARN
+	return payload
 }
 
 func cloudTrailResourceNames(resources []cloudtrailtypes.Resource) []string {

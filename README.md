@@ -205,7 +205,7 @@ One record per target and port: AWS identifies a target by its id and port, so a
 
 Target-health evidence also has the labels `target_id` (without the port) and, when AWS returns a port, `target_port`.
 
-**Changed identity:** versions up to 0.1.4 left the port out of `resource.id`, so the evidence of one port overwrote the evidence of another port of the same target. The port is now part of the resource id, the subject id and the evidence UUID. On the first run after the upgrade, every target with a port therefore gets a new evidence stream and a new subject; the old ones are no longer updated. Targets without a port keep their identity.
+**Changed identity:** versions before 0.2.0 left the port out of `resource.id`, so the evidence of one port overwrote the evidence of another port of the same target. The port is now part of the resource id, the subject id and the evidence UUID. On the first run after the upgrade, every target with a port therefore gets a new evidence stream and a new subject; the old ones are no longer updated. The old streams are not removed: they keep showing their last verdict, even if it was a failure. Targets without a port keep their identity.
 
 ## Coverage
 
@@ -223,7 +223,7 @@ DYNAMIC evidence includes CloudTrail `LookupEvents` for `elasticloadbalancing.am
 - rules: `CreateRule`, `ModifyRule`, `DeleteRule`, `SetRulePriorities`
 - load balancers: `DeleteLoadBalancer`
 
-Events with any other name are dropped, so a policy cannot see them even if its policy data lists the name.
+Events with any other name are dropped, so a policy cannot see them even if its policy data lists the name. A `DeleteLoadBalancer` call that AWS refused (the event has an `errorCode`) is dropped too, because the load balancer was not deleted. Refused calls with the other names are kept.
 
 Out of scope:
 

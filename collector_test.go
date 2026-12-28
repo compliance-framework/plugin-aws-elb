@@ -381,6 +381,7 @@ func TestCollectorCollectsAllRecordTypesAndAccumulatesErrors(t *testing.T) {
 
 // The load balancer policies judge these events (elbv2_management_change_audit_events and
 // elbv2_asset_disposal), so each has to reach the load balancer it is about, and only that one.
+// A refused deletion is not a disposal and must not reach it.
 func TestCollectorAttachesEventsPoliciesReadToTheirLoadBalancer(t *testing.T) {
 	const (
 		arnPrefix   = "arn:aws:elasticloadbalancing:us-east-1:123456789012:"
@@ -390,17 +391,43 @@ func TestCollectorAttachesEventsPoliciesReadToTheirLoadBalancer(t *testing.T) {
 		// A listener that no longer exists is not in DescribeListeners.
 		deletedListenerARN = arnPrefix + "listener/app/app-lb/abc/gone"
 		ruleARN            = arnPrefix + "listener-rule/app/app-lb/abc/listener1/rule1"
+
+		onLoadBalancer    = `"requestParameters":{"loadBalancerArn":"` + appLBARN + `"}`
+		onListener        = `"requestParameters":{"listenerArn":"` + listenerARN + `"}`
+		onDeletedListener = `"requestParameters":{"listenerArn":"` + deletedListenerARN + `"}`
+		onRule            = `"requestParameters":{"ruleArn":"` + ruleARN + `"}`
+		onRulePriorities  = `"requestParameters":{"rulePriorities":[{"ruleArn":"` + ruleARN + `","priority":5}]}`
 	)
 	tests := []struct {
-		name              string
-		eventName         string
-		requestParameters string
+		name      string
+		eventName string
+		// fields are the members of the CloudTrail event next to userIdentity.
+		fields  string
+		dropped bool
 	}{
-		{"certificate added", "AddListenerCertificates", `{"listenerArn":"` + listenerARN + `","certificates":[{"certificateArn":"arn:aws:acm:us-east-1:123456789012:certificate/cert2"}]}`},
-		{"certificate removed", "RemoveListenerCertificates", `{"listenerArn":"` + listenerARN + `","certificates":[{"certificateArn":"arn:aws:acm:us-east-1:123456789012:certificate/cert2"}]}`},
-		{"certificate removed from a listener deleted since", "RemoveListenerCertificates", `{"listenerArn":"` + deletedListenerARN + `","certificates":[{"certificateArn":"arn:aws:acm:us-east-1:123456789012:certificate/cert2"}]}`},
-		{"rule priorities set", "SetRulePriorities", `{"rulePriorities":[{"ruleArn":"` + ruleARN + `","priority":5}]}`},
-		{"load balancer deleted", "DeleteLoadBalancer", `{"loadBalancerArn":"` + appLBARN + `"}`},
+		{name: "listener created", eventName: "CreateListener", fields: onLoadBalancer},
+		{name: "listener modified", eventName: "ModifyListener", fields: onListener},
+		{name: "listener deleted", eventName: "DeleteListener", fields: onDeletedListener},
+		{name: "certificate added", eventName: "AddListenerCertificates", fields: onListener},
+		{name: "certificate removed", eventName: "RemoveListenerCertificates", fields: onListener},
+		{name: "certificate removed from a listener deleted since", eventName: "RemoveListenerCertificates", fields: onDeletedListener},
+		{name: "rule created", eventName: "CreateRule", fields: onListener},
+		{name: "rule modified", eventName: "ModifyRule", fields: onRule},
+		{name: "rule deleted", eventName: "DeleteRule", fields: onRule},
+		{name: "rule priorities set", eventName: "SetRulePriorities", fields: onRulePriorities},
+		{name: "load balancer deleted", eventName: "DeleteLoadBalancer", fields: onLoadBalancer},
+		{
+			name:      "deletion refused by deletion protection",
+			eventName: "DeleteLoadBalancer",
+			fields:    `"errorCode":"OperationNotPermittedException","errorMessage":"Load balancer '` + appLBARN + `' cannot be deleted because deletion protection is enabled",` + onLoadBalancer,
+			dropped:   true,
+		},
+		{
+			name:      "deletion refused by IAM, named only in the error message",
+			eventName: "DeleteLoadBalancer",
+			fields:    `"errorCode":"AccessDenied","errorMessage":"User: arn:aws:iam::123456789012:role/admin is not authorized to perform: elasticloadbalancing:DeleteLoadBalancer on resource: ` + appLBARN + `","requestParameters":null`,
+			dropped:   true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -416,7 +443,7 @@ func TestCollectorAttachesEventsPoliciesReadToTheirLoadBalancer(t *testing.T) {
 					clients: AWSClientSet{ELBV2: &fakeELBV2{}, STS: fakeSTS{}, CloudTrail: &fakeCloudTrail{events: []cloudtrailtypes.Event{{
 						EventName:       aws.String(tt.eventName),
 						EventTime:       aws.Time(time.Date(2026, 4, 1, 10, 0, 0, 0, time.UTC)),
-						CloudTrailEvent: aws.String(`{"userIdentity":{"arn":"arn:aws:iam::123456789012:role/admin"},"requestParameters":` + tt.requestParameters + `}`),
+						CloudTrailEvent: aws.String(`{"userIdentity":{"arn":"arn:aws:iam::123456789012:role/admin"},` + tt.fields + `}`),
 					}}}},
 				},
 				Now: func() time.Time { return time.Date(2026, 5, 14, 12, 0, 0, 0, time.UTC) },
@@ -432,12 +459,18 @@ func TestCollectorAttachesEventsPoliciesReadToTheirLoadBalancer(t *testing.T) {
 			if len(eventsByARN) != 2 {
 				t.Fatalf("load balancer records = %d, want 2", len(eventsByARN))
 			}
-			events := eventsByARN[appLBARN]
-			if len(events) != 1 || events[0]["event_name"] != tt.eventName || events[0]["user_identity_arn"] != "arn:aws:iam::123456789012:role/admin" {
-				t.Fatalf("events of the changed load balancer = %#v, want one %s", events, tt.eventName)
-			}
 			if other := eventsByARN[netLBARN]; len(other) != 0 {
 				t.Fatalf("events of the other load balancer = %#v, want none", other)
+			}
+			events := eventsByARN[appLBARN]
+			if tt.dropped {
+				if len(events) != 0 {
+					t.Fatalf("events = %#v, want none: the call was refused", events)
+				}
+				return
+			}
+			if len(events) != 1 || events[0]["event_name"] != tt.eventName || events[0]["user_identity_arn"] != "arn:aws:iam::123456789012:role/admin" {
+				t.Fatalf("events of the changed load balancer = %#v, want one %s", events, tt.eventName)
 			}
 		})
 	}
