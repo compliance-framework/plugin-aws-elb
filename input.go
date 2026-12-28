@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -146,8 +147,8 @@ func newTargetGroupRecord(account AccountContext, region string, targetGroup elb
 		"port":                      aws.ToInt32(targetGroup.Port),
 		"health_check_protocol":     string(targetGroup.HealthCheckProtocol),
 		"health_check_path":         aws.ToString(targetGroup.HealthCheckPath),
-		"healthy_threshold_count":   aws.ToInt32(targetGroup.HealthyThresholdCount),
-		"unhealthy_threshold_count": aws.ToInt32(targetGroup.UnhealthyThresholdCount),
+		"healthy_threshold_count":   optionalInt32(targetGroup.HealthyThresholdCount),
+		"unhealthy_threshold_count": optionalInt32(targetGroup.UnhealthyThresholdCount),
 	}
 	record := newResourceRecord(account, region, ResourceIdentity{ID: id, ARN: arn, Type: resourceTypeTargetGroup}, config, nil, tags, errors, policyInputs, collectedAt, nil, targetGroup, "aws-elbv2-target-group", fmt.Sprintf("aws-elbv2-target-group/%s/%s/%s", account.AccountID, region, id), "AWS ELBv2 Target Group ["+id+"]")
 	return &record
@@ -155,10 +156,17 @@ func newTargetGroupRecord(account AccountContext, region string, targetGroup elb
 
 func newTargetHealthRecord(account AccountContext, region string, targetGroupARN string, targetHealth elbv2types.TargetHealthDescription, errors []CollectionError, policyInputs map[string]interface{}, collectedAt time.Time) *ResourceRecord {
 	targetID := ""
+	var targetPort *int32
 	if targetHealth.Target != nil {
 		targetID = aws.ToString(targetHealth.Target.Id)
+		targetPort = targetHealth.Target.Port
 	}
+	// AWS identifies a target by id and port: one id registered on two ports is two targets.
+	// Lambda targets have no port.
 	id := targetGroupID(targetGroupARN) + "/" + targetID
+	if targetPort != nil {
+		id += "/" + strconv.Itoa(int(*targetPort))
+	}
 	state := ""
 	if targetHealth.TargetHealth != nil {
 		state = string(targetHealth.TargetHealth.State)
@@ -166,6 +174,7 @@ func newTargetHealthRecord(account AccountContext, region string, targetGroupARN
 	config := map[string]interface{}{
 		"target_group_arn":    targetGroupARN,
 		"target_id":           targetID,
+		"target_port":         optionalInt32(targetPort),
 		"target_health_state": state,
 	}
 	record := newResourceRecord(account, region, ResourceIdentity{ID: id, ARN: targetGroupARN, Type: resourceTypeTargetHealth}, config, nil, nil, errors, policyInputs, collectedAt, nil, targetHealth, "aws-elbv2-target-health", fmt.Sprintf("aws-elbv2-target-health/%s/%s/%s", account.AccountID, region, id), "AWS ELBv2 Target Health ["+id+"]")
@@ -173,6 +182,9 @@ func newTargetHealthRecord(account AccountContext, region string, targetGroupARN
 	// disambiguate targets sharing a target-group ARN; the resource_arn/resource_id
 	// labels alone are not sufficient for exact-match filtering.
 	record.Labels["target_id"] = targetID
+	if targetPort != nil {
+		record.Labels["target_port"] = strconv.Itoa(int(*targetPort))
+	}
 	return &record
 }
 
@@ -245,6 +257,14 @@ func clonePolicyInputs(input map[string]interface{}) map[string]interface{} {
 		out[k] = v
 	}
 	return out
+}
+
+// optionalInt32 keeps a number AWS did not send apart from a real 0: it reaches Rego as null.
+func optionalInt32(value *int32) interface{} {
+	if value == nil {
+		return nil
+	}
+	return *value
 }
 
 func firstCertificateARN(certificates []elbv2types.Certificate) string {

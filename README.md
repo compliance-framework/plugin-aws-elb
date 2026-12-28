@@ -165,7 +165,11 @@ All records share this envelope:
 }
 ```
 
+`healthy_threshold_count` and `unhealthy_threshold_count` are `null` when AWS does not return them.
+
 ### `target-health`
+
+One record per target and port: AWS identifies a target by its id and port, so an instance registered on two ports is two targets.
 
 ```json
 {
@@ -174,13 +178,14 @@ All records share this envelope:
   "account": {"account_id": "123456789012", "role_arn": "", "tags": {"environment": "prod"}},
   "region": {"name": "us-east-1"},
   "resource": {
-    "id": "app-tg/ghi789/i-1234567890abcdef0",
+    "id": "app-tg/ghi789/i-1234567890abcdef0/8080",
     "arn": "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/app-tg/ghi789",
     "type": "target-health"
   },
   "config": {
     "target_group_arn": "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/app-tg/ghi789",
     "target_id": "i-1234567890abcdef0",
+    "target_port": 8080,
     "target_health_state": "healthy"
   },
   "dynamic": {},
@@ -196,6 +201,12 @@ All records share this envelope:
 }
 ```
 
+`resource.id` is `<target group>/<target id>/<port>`. A target without a port, such as a Lambda function, has the id `<target group>/<target id>`, and its `target_port` is `null`.
+
+Target-health evidence also has the labels `target_id` (without the port) and, when AWS returns a port, `target_port`.
+
+**Changed identity:** versions up to 0.1.4 left the port out of `resource.id`, so the evidence of one port overwrote the evidence of another port of the same target. The port is now part of the resource id, the subject id and the evidence UUID. On the first run after the upgrade, every target with a port therefore gets a new evidence stream and a new subject; the old ones are no longer updated. Targets without a port keep their identity.
+
 ## Coverage
 
 CONFIG evidence includes:
@@ -206,7 +217,13 @@ CONFIG evidence includes:
 - `DescribeTargetHealth`
 - `DescribeTags` for load balancer, listener, and target group tags
 
-DYNAMIC evidence includes CloudTrail `LookupEvents` for `elasticloadbalancing.amazonaws.com`, filtered to `CreateListener`, `ModifyListener`, `DeleteListener`, `CreateRule`, `ModifyRule`, and `DeleteRule`, and attached to matching load balancer records as `dynamic.cloudtrail_events`.
+DYNAMIC evidence includes CloudTrail `LookupEvents` for `elasticloadbalancing.amazonaws.com`, attached to matching load balancer records as `dynamic.cloudtrail_events` and filtered to these event names:
+
+- listeners: `CreateListener`, `ModifyListener`, `DeleteListener`, `AddListenerCertificates`, `RemoveListenerCertificates`
+- rules: `CreateRule`, `ModifyRule`, `DeleteRule`, `SetRulePriorities`
+- load balancers: `DeleteLoadBalancer`
+
+Events with any other name are dropped, so a policy cannot see them even if its policy data lists the name.
 
 Out of scope:
 

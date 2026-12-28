@@ -242,10 +242,15 @@ func (fakeELBV2ListenerFailure) DescribeTags(ctx context.Context, in *elbv2.Desc
 
 type fakeCloudTrail struct {
 	calls int
+	// events replaces the default response when set.
+	events []cloudtrailtypes.Event
 }
 
 func (f *fakeCloudTrail) LookupEvents(ctx context.Context, in *cloudtrail.LookupEventsInput, optFns ...func(*cloudtrail.Options)) (*cloudtrail.LookupEventsOutput, error) {
 	f.calls++
+	if f.events != nil {
+		return &cloudtrail.LookupEventsOutput{Events: f.events}, nil
+	}
 	eventTime := time.Date(2026, 4, 1, 10, 0, 0, 0, time.UTC)
 	return &cloudtrail.LookupEventsOutput{
 		Events: []cloudtrailtypes.Event{
@@ -371,6 +376,70 @@ func TestCollectorCollectsAllRecordTypesAndAccumulatesErrors(t *testing.T) {
 	}
 	if !sawHealthError {
 		t.Fatal("expected target health errors in records")
+	}
+}
+
+// The load balancer policies judge these events (elbv2_management_change_audit_events and
+// elbv2_asset_disposal), so each has to reach the load balancer it is about, and only that one.
+func TestCollectorAttachesEventsPoliciesReadToTheirLoadBalancer(t *testing.T) {
+	const (
+		arnPrefix   = "arn:aws:elasticloadbalancing:us-east-1:123456789012:"
+		appLBARN    = arnPrefix + "loadbalancer/app/app-lb/abc"
+		netLBARN    = arnPrefix + "loadbalancer/net/net-lb/def"
+		listenerARN = arnPrefix + "listener/app/app-lb/abc/listener1"
+		// A listener that no longer exists is not in DescribeListeners.
+		deletedListenerARN = arnPrefix + "listener/app/app-lb/abc/gone"
+		ruleARN            = arnPrefix + "listener-rule/app/app-lb/abc/listener1/rule1"
+	)
+	tests := []struct {
+		name              string
+		eventName         string
+		requestParameters string
+	}{
+		{"certificate added", "AddListenerCertificates", `{"listenerArn":"` + listenerARN + `","certificates":[{"certificateArn":"arn:aws:acm:us-east-1:123456789012:certificate/cert2"}]}`},
+		{"certificate removed", "RemoveListenerCertificates", `{"listenerArn":"` + listenerARN + `","certificates":[{"certificateArn":"arn:aws:acm:us-east-1:123456789012:certificate/cert2"}]}`},
+		{"certificate removed from a listener deleted since", "RemoveListenerCertificates", `{"listenerArn":"` + deletedListenerARN + `","certificates":[{"certificateArn":"arn:aws:acm:us-east-1:123456789012:certificate/cert2"}]}`},
+		{"rule priorities set", "SetRulePriorities", `{"rulePriorities":[{"ruleArn":"` + ruleARN + `","priority":5}]}`},
+		{"load balancer deleted", "DeleteLoadBalancer", `{"loadBalancerArn":"` + appLBARN + `"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := parsePluginConfig(map[string]string{"api_timeout_seconds": "5"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			collector := &Collector{
+				Logger: hclog.NewNullLogger(),
+				Config: cfg,
+				Factory: fakeFactory{
+					targets: []ResolvedTarget{{Account: AccountContext{AccountID: "123456789012"}, Region: "us-east-1"}},
+					clients: AWSClientSet{ELBV2: &fakeELBV2{}, STS: fakeSTS{}, CloudTrail: &fakeCloudTrail{events: []cloudtrailtypes.Event{{
+						EventName:       aws.String(tt.eventName),
+						EventTime:       aws.Time(time.Date(2026, 4, 1, 10, 0, 0, 0, time.UTC)),
+						CloudTrailEvent: aws.String(`{"userIdentity":{"arn":"arn:aws:iam::123456789012:role/admin"},"requestParameters":` + tt.requestParameters + `}`),
+					}}}},
+				},
+				Now: func() time.Time { return time.Date(2026, 5, 14, 12, 0, 0, 0, time.UTC) },
+			}
+
+			// The fake fails target health for one target group; that error is not under test.
+			eventsByARN := map[string][]map[string]interface{}{}
+			for _, record := range collector.Collect(context.Background()).Records {
+				if record.Input.Resource.Type == resourceTypeLoadBalancer {
+					eventsByARN[record.Input.Resource.ARN] = record.Input.Dynamic["cloudtrail_events"].([]map[string]interface{})
+				}
+			}
+			if len(eventsByARN) != 2 {
+				t.Fatalf("load balancer records = %d, want 2", len(eventsByARN))
+			}
+			events := eventsByARN[appLBARN]
+			if len(events) != 1 || events[0]["event_name"] != tt.eventName || events[0]["user_identity_arn"] != "arn:aws:iam::123456789012:role/admin" {
+				t.Fatalf("events of the changed load balancer = %#v, want one %s", events, tt.eventName)
+			}
+			if other := eventsByARN[netLBARN]; len(other) != 0 {
+				t.Fatalf("events of the other load balancer = %#v, want none", other)
+			}
+		})
 	}
 }
 

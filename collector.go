@@ -76,13 +76,19 @@ type targetCollection struct {
 	errors        map[string][]CollectionError
 }
 
+// cloudTrailEventNames has to hold every event name the load balancer policies judge: an event
+// left out here looks to them as if it never happened.
 var cloudTrailEventNames = map[string]struct{}{
-	"CreateListener": {},
-	"ModifyListener": {},
-	"DeleteListener": {},
-	"CreateRule":     {},
-	"ModifyRule":     {},
-	"DeleteRule":     {},
+	"CreateListener":             {},
+	"ModifyListener":             {},
+	"DeleteListener":             {},
+	"AddListenerCertificates":    {},
+	"RemoveListenerCertificates": {},
+	"CreateRule":                 {},
+	"ModifyRule":                 {},
+	"DeleteRule":                 {},
+	"SetRulePriorities":          {},
+	"DeleteLoadBalancer":         {},
 }
 
 func (f *SDKClientFactory) ResolveTargets(ctx context.Context, cfg *PluginConfig) ([]ResolvedTarget, error) {
