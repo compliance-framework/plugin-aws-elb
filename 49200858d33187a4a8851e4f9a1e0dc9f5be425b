@@ -3,3 +3,8 @@ lisa-design:
 - Refused means an errorCode of any type other than absent, null or an empty string.
 - Event JSON that is missing, unparseable or not an object cannot rule out a refusal: a DeleteLoadBalancer event is dropped (no proof of disposal); the others are kept with a blank user, as before, which the policy reports as unattributable.
 - The evidence title is not changed here: the target health policies PR puts the port there.
+
+lisa-addressed:
+- User decision: refused calls dropped for all event names; README, PR body and BREAKING CHANGE text say so.
+- Review nit: a decode error no longer passes for a successful call, and a non-string errorCode no longer blanks the user.
+- README: old target-health streams are marked expired after the API's evidence expiry but stay in the latest view.
