@@ -165,7 +165,7 @@ All records share this envelope:
 }
 ```
 
-`healthy_threshold_count` and `unhealthy_threshold_count` are `null` when AWS does not return them.
+`healthy_threshold_count` and `unhealthy_threshold_count` are `null` if AWS does not return them. AWS is not known to leave them out, but its API model marks them as optional.
 
 ### `target-health`
 
@@ -227,12 +227,12 @@ Events with any other name are dropped, so a policy cannot see them even if its 
 
 Calls that AWS refused (the event has an `errorCode`) are dropped too, because they changed nothing. An event whose JSON is missing or unreadable does not say whether AWS refused the call: a `DeleteLoadBalancer` event is then dropped, and the others are kept with an empty `user_identity_arn`.
 
-**Changed verdicts since 0.2.0:**
+**Changed since 0.2.0:**
 
 - Refused calls no longer count as management events. A load balancer whose only event was a refused `ModifyListener` now gets `management_events_missing`, and one whose only recent event was refused can get `management_event_stale`. A refused call without a user identity no longer gives `management_event_unattributable`. This changes verdicts only with `require_management_audit_events` on, which is off by default.
 - Certificate and rule priority changes now count as management events. They can clear `management_events_missing` and `management_event_stale`, and one without a user identity can give `management_event_unattributable`. This too changes verdicts only with `require_management_audit_events` on.
-- Successful load balancer deletions now reach the policies. A load balancer that is neither active nor provisioning, such as a failed one, and has such an event now passes `elbv2_asset_disposal`, where it got `disposal_process_unverified`. This changes verdicts only with `require_disposal_audit_events` on, which is off by default.
-- A health check threshold that AWS did not send is `null` in place of `0`. A target group without a healthy threshold still fails, but with `health_check_thresholds_missing` in place of `healthy_threshold_too_low`. One without an unhealthy threshold passed that check and now fails with `health_check_thresholds_missing`. Custom policies that expect a number have to handle `null`.
+- Successful load balancer deletions now reach the policies. This is unlikely to change a verdict in practice: an event is attached only to a load balancer that AWS still lists, and a deleted one should no longer be listed. It can matter only for `elbv2_asset_disposal` with `require_disposal_audit_events` on, which is off by default.
+- An absent health check threshold is `null` and no longer turned into `0`. AWS is not known to leave one out, so no verdict is expected to change for real target groups. Its API model marks both thresholds as optional, so custom policies should still handle `null`.
 
 Out of scope:
 
