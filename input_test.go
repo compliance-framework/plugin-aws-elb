@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"time"
 
@@ -63,15 +64,20 @@ func testTargetHealthRecord(targetID string, port *int32, state elbv2types.Targe
 
 func TestTargetOnTwoPortsGivesTwoEvidences(t *testing.T) {
 	const targetID = "i-1234567890abcdef0"
-	records := map[string]*ResourceRecord{
-		"8080": testTargetHealthRecord(targetID, aws.Int32(8080), elbv2types.TargetHealthStateEnumUnhealthy),
-		"8081": testTargetHealthRecord(targetID, aws.Int32(8081), elbv2types.TargetHealthStateEnumHealthy),
+	targets := []struct {
+		port  int32
+		state elbv2types.TargetHealthStateEnum
+	}{
+		{8080, elbv2types.TargetHealthStateEnumUnhealthy},
+		{8081, elbv2types.TargetHealthStateEnumHealthy},
 	}
 
 	plugin := &CompliancePlugin{logger: hclog.NewNullLogger()}
 	policyDir := writeFixturePolicy(t, resourceTypeTargetHealth)
 	uuids := map[string]string{}
-	for port, record := range records {
+	for _, target := range targets {
+		port := strconv.Itoa(int(target.port))
+		record := testTargetHealthRecord(targetID, aws.Int32(target.port), target.state)
 		wantID := "app-tg/ghi/" + targetID + "/" + port
 		if record.Input.Resource.ID != wantID || record.Labels["resource_id"] != wantID {
 			t.Errorf("port %s: resource id = %q, label = %q, want %q", port, record.Input.Resource.ID, record.Labels["resource_id"], wantID)
@@ -90,7 +96,7 @@ func TestTargetOnTwoPortsGivesTwoEvidences(t *testing.T) {
 		if config["target_id"] != targetID {
 			t.Errorf("config.target_id = %#v, want %q", config["target_id"], targetID)
 		}
-		if got, ok := config["target_port"].(float64); !ok || got != map[string]float64{"8080": 8080, "8081": 8081}[port] {
+		if config["target_port"] != float64(target.port) {
 			t.Errorf("config.target_port = %#v, want %s", config["target_port"], port)
 		}
 
