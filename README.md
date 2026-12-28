@@ -205,7 +205,7 @@ One record per target and port: AWS identifies a target by its id and port, so a
 
 Target-health evidence also has the labels `target_id` (without the port) and, when AWS returns a port, `target_port`.
 
-**Changed identity:** versions before 0.2.0 left the port out of `resource.id`, so the evidence of one port overwrote the evidence of another port of the same target. The port is now part of the resource id, the subject id and the evidence UUID. On the first run after the upgrade, every target with a port therefore gets a new evidence stream and a new subject; the old ones are no longer updated. The old streams are not removed: they keep showing their last verdict, even if it was a failure. Targets without a port keep their identity.
+**Changed identity:** versions before 0.2.0 left the port out of `resource.id`, so the evidence of one port overwrote the evidence of another port of the same target. The port is now part of the resource id, the subject id and the evidence UUID. On the first run after the upgrade, every target with a port therefore gets a new evidence stream and a new subject; the old ones are no longer updated. The old streams are not removed: they keep showing their last verdict, even if it was a failure. After the API's evidence expiry (one month by default) they are marked expired, but stay in the latest view. Targets without a port keep their identity.
 
 ## Coverage
 
@@ -223,7 +223,15 @@ DYNAMIC evidence includes CloudTrail `LookupEvents` for `elasticloadbalancing.am
 - rules: `CreateRule`, `ModifyRule`, `DeleteRule`, `SetRulePriorities`
 - load balancers: `DeleteLoadBalancer`
 
-Events with any other name are dropped, so a policy cannot see them even if its policy data lists the name. A `DeleteLoadBalancer` call that AWS refused (the event has an `errorCode`) is dropped too, because the load balancer was not deleted. Refused calls with the other names are kept.
+Events with any other name are dropped, so a policy cannot see them even if its policy data lists the name.
+
+Calls that AWS refused (the event has an `errorCode`) are dropped too, because they changed nothing. An event whose JSON is missing or unreadable does not say whether AWS refused the call: a `DeleteLoadBalancer` event is then dropped, and the others are kept with an empty `user_identity_arn`.
+
+**Changed verdicts since 0.2.0:**
+
+- Refused calls no longer count. With management audit enforcement on, a load balancer whose only events are refused calls gets `management_events_missing`, and one whose only recent events are refused calls can get `management_event_stale`.
+- Certificate and rule priority changes now count. One without a user identity can give `management_event_unattributable`.
+- A missing health check threshold is `null` in place of `0`, so a target group without an unhealthy threshold no longer passes.
 
 Out of scope:
 

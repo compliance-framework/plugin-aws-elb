@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -381,7 +382,7 @@ func TestCollectorCollectsAllRecordTypesAndAccumulatesErrors(t *testing.T) {
 
 // The load balancer policies judge these events (elbv2_management_change_audit_events and
 // elbv2_asset_disposal), so each has to reach the load balancer it is about, and only that one.
-// A refused deletion is not a disposal and must not reach it.
+// A refused call changed nothing and must not reach it, whatever its name.
 func TestCollectorAttachesEventsPoliciesReadToTheirLoadBalancer(t *testing.T) {
 	const (
 		arnPrefix   = "arn:aws:elasticloadbalancing:us-east-1:123456789012:"
@@ -428,6 +429,26 @@ func TestCollectorAttachesEventsPoliciesReadToTheirLoadBalancer(t *testing.T) {
 			fields:    `"errorCode":"AccessDenied","errorMessage":"User: arn:aws:iam::123456789012:role/admin is not authorized to perform: elasticloadbalancing:DeleteLoadBalancer on resource: ` + appLBARN + `","requestParameters":null`,
 			dropped:   true,
 		},
+		{
+			name:      "listener change refused",
+			eventName: "ModifyListener",
+			fields:    `"errorCode":"AccessDenied","errorMessage":"not authorized",` + onListener,
+			dropped:   true,
+		},
+		{
+			name:      "rule priorities refused",
+			eventName: "SetRulePriorities",
+			fields:    `"errorCode":"PriorityInUseException",` + onRulePriorities,
+			dropped:   true,
+		},
+		{
+			name:      "error code that is not a string",
+			eventName: "ModifyListener",
+			fields:    `"errorCode":403,` + onListener,
+			dropped:   true,
+		},
+		{name: "empty error code", eventName: "ModifyListener", fields: `"errorCode":"",` + onListener},
+		{name: "null error code", eventName: "DeleteLoadBalancer", fields: `"errorCode":null,` + onLoadBalancer},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -471,6 +492,62 @@ func TestCollectorAttachesEventsPoliciesReadToTheirLoadBalancer(t *testing.T) {
 			}
 			if len(events) != 1 || events[0]["event_name"] != tt.eventName || events[0]["user_identity_arn"] != "arn:aws:iam::123456789012:role/admin" {
 				t.Fatalf("events of the changed load balancer = %#v, want one %s", events, tt.eventName)
+			}
+		})
+	}
+}
+
+// A refused call must not take the successful calls beside it along.
+func TestCollectorKeepsSuccessfulEventsBesideRefusedOnes(t *testing.T) {
+	event := func(name string, user string, fields string) cloudtrailtypes.Event {
+		return cloudtrailtypes.Event{
+			EventName:       aws.String(name),
+			CloudTrailEvent: aws.String(`{"userIdentity":{"arn":"` + user + `"}` + fields + `}`),
+		}
+	}
+	const refused = `,"errorCode":"AccessDenied"`
+	client := &fakeCloudTrail{events: []cloudtrailtypes.Event{
+		event("ModifyListener", "refused", refused),
+		event("ModifyListener", "allowed", ""),
+		event("SetRulePriorities", "refused", refused),
+		event("SetRulePriorities", "allowed", ""),
+	}}
+
+	events, err := (&Collector{}).collectCloudTrailEvents(context.Background(), client, time.Time{}, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, event := range events {
+		got = append(got, event.EventName+" by "+event.UserIdentityARN)
+	}
+	want := []string{"ModifyListener by allowed", "SetRulePriorities by allowed"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("events = %q, want %q", got, want)
+	}
+}
+
+// Without readable JSON nobody can tell whether AWS refused the call. That is no proof of a
+// disposal; a listener or rule event stays, with a blank user that the policy reports.
+func TestCollectorHandlesEventsWithoutReadableJSON(t *testing.T) {
+	for name, raw := range map[string]*string{
+		"absent":        nil,
+		"empty":         aws.String(""),
+		"cut off":       aws.String(`{"userIdentity":{"arn":"arn:aws:iam::123456789012:role/admin"},"requestPar`),
+		"not an object": aws.String(`"text"`),
+		"null":          aws.String(`null`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := &fakeCloudTrail{events: []cloudtrailtypes.Event{
+				{EventName: aws.String("DeleteLoadBalancer"), CloudTrailEvent: raw},
+				{EventName: aws.String("ModifyListener"), CloudTrailEvent: raw},
+			}}
+			events, err := (&Collector{}).collectCloudTrailEvents(context.Background(), client, time.Time{}, time.Time{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(events) != 1 || events[0].EventName != "ModifyListener" || events[0].UserIdentityARN != "" {
+				t.Fatalf("events = %#v, want ModifyListener alone, without a user", events)
 			}
 		})
 	}

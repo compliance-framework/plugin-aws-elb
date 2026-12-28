@@ -501,16 +501,20 @@ func (c *Collector) collectCloudTrailEvents(ctx context.Context, client CloudTra
 				continue
 			}
 			raw := aws.ToString(event.CloudTrailEvent)
-			payload := parseCloudTrailPayload(raw)
-			// CloudTrail records refused calls too. A refused deletion left the load balancer in
-			// place, so it must not count as evidence of its disposal.
-			if name == "DeleteLoadBalancer" && payload.ErrorCode != "" {
+			details, readable := parseCloudTrailDetails(raw)
+			// CloudTrail records refused calls too, and those changed nothing.
+			if details.refused {
+				continue
+			}
+			// Without readable JSON a refusal cannot be ruled out, so a deletion proves nothing.
+			// Other events stay, without a user, which the policies report as unattributable.
+			if !readable && name == "DeleteLoadBalancer" {
 				continue
 			}
 			events = append(events, CloudTrailEvent{
 				EventName:       name,
 				EventTime:       formatTime(event.EventTime),
-				UserIdentityARN: payload.UserIdentity.ARN,
+				UserIdentityARN: details.userARN,
 				Raw:             raw,
 				Resources:       cloudTrailResourceNames(event.Resources),
 			})
@@ -523,22 +527,33 @@ func (c *Collector) collectCloudTrailEvents(ctx context.Context, client CloudTra
 	return events, accumulated
 }
 
-// cloudTrailPayload is the part of a CloudTrail event's JSON that the collector reads.
-type cloudTrailPayload struct {
-	UserIdentity struct {
-		ARN string `json:"arn"`
-	} `json:"userIdentity"`
-	// ErrorCode is set only when AWS refused the call or it failed.
-	ErrorCode string `json:"errorCode"`
+// cloudTrailDetails is what the collector reads from a CloudTrail event's JSON.
+type cloudTrailDetails struct {
+	userARN string
+	refused bool
 }
 
-// parseCloudTrailPayload returns an empty payload when raw is not valid JSON.
-func parseCloudTrailPayload(raw string) cloudTrailPayload {
-	var payload cloudTrailPayload
-	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
-		return cloudTrailPayload{}
+// parseCloudTrailDetails reports false when raw is not a JSON object. It reads each member on its
+// own, so one of an unexpected type does not hide the others.
+func parseCloudTrailDetails(raw string) (cloudTrailDetails, bool) {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &members); err != nil || members == nil {
+		return cloudTrailDetails{}, false
 	}
-	return payload
+	var details cloudTrailDetails
+	var identity struct {
+		ARN string `json:"arn"`
+	}
+	if err := json.Unmarshal(members["userIdentity"], &identity); err == nil {
+		details.userARN = identity.ARN
+	}
+	// errorCode is there only when AWS refused the call or it failed.
+	switch string(members["errorCode"]) {
+	case "", "null", `""`:
+	default:
+		details.refused = true
+	}
+	return details, true
 }
 
 func cloudTrailResourceNames(resources []cloudtrailtypes.Resource) []string {
