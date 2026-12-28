@@ -1,0 +1,5 @@
+lisa-design:
+- Supersedes the earlier note on refused listener and rule calls: the user decided to drop refused calls for every collected event name, because a refused call changed nothing.
+- Refused means an errorCode of any type other than absent, null or an empty string.
+- Event JSON that is missing, unparseable or not an object cannot rule out a refusal: a DeleteLoadBalancer event is dropped (no proof of disposal); the others are kept with a blank user, as before, which the policy reports as unattributable.
+- The evidence title is not changed here: the target health policies PR puts the port there.
