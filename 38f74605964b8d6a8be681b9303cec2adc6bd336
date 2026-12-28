@@ -1,0 +1,3 @@
+lisa-design:
+- A DeleteLoadBalancer event with an errorCode is dropped in the collector: events attach only to load balancers AWS still lists, where a deletion event may well be a refused one. Refused listener and rule calls stay in, as before; whether they count as changes is an open question for the user.
+- The identity change of target-health evidence is released as breaking (`!`, 0.1.4 -> 0.2.0 through bump-minor-pre-major).
