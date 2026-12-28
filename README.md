@@ -165,7 +165,11 @@ All records share this envelope:
 }
 ```
 
+`healthy_threshold_count` and `unhealthy_threshold_count` are `null` if AWS does not return them. AWS is not known to leave them out, but its API model marks them as optional.
+
 ### `target-health`
+
+One record per target and port: AWS identifies a target by its id and port, so an instance registered on two ports is two targets.
 
 ```json
 {
@@ -174,13 +178,14 @@ All records share this envelope:
   "account": {"account_id": "123456789012", "role_arn": "", "tags": {"environment": "prod"}},
   "region": {"name": "us-east-1"},
   "resource": {
-    "id": "app-tg/ghi789/i-1234567890abcdef0",
+    "id": "app-tg/ghi789/i-1234567890abcdef0/8080",
     "arn": "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/app-tg/ghi789",
     "type": "target-health"
   },
   "config": {
     "target_group_arn": "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/app-tg/ghi789",
     "target_id": "i-1234567890abcdef0",
+    "target_port": 8080,
     "target_health_state": "healthy"
   },
   "dynamic": {},
@@ -196,6 +201,12 @@ All records share this envelope:
 }
 ```
 
+`resource.id` is `<target group>/<target id>/<port>`. A target without a port, such as a Lambda function, has the id `<target group>/<target id>`, and its `target_port` is `null`.
+
+Target-health evidence also has the labels `target_id` (without the port) and, when AWS returns a port, `target_port`.
+
+**Changed identity:** versions before 0.2.0 left the port out of `resource.id`, so the evidence of one port overwrote the evidence of another port of the same target. The port is now part of the resource id, the subject id and the evidence UUID. On the first run after the upgrade, every target with a port therefore gets a new evidence stream and a new subject; the old ones are no longer updated. The old streams are not removed: they keep showing their last verdict, even if it was a failure. After the API's evidence expiry (one month by default) they are marked expired, but stay in the latest view. Targets without a port keep their identity.
+
 ## Coverage
 
 CONFIG evidence includes:
@@ -206,7 +217,22 @@ CONFIG evidence includes:
 - `DescribeTargetHealth`
 - `DescribeTags` for load balancer, listener, and target group tags
 
-DYNAMIC evidence includes CloudTrail `LookupEvents` for `elasticloadbalancing.amazonaws.com`, filtered to `CreateListener`, `ModifyListener`, `DeleteListener`, `CreateRule`, `ModifyRule`, and `DeleteRule`, and attached to matching load balancer records as `dynamic.cloudtrail_events`.
+DYNAMIC evidence includes CloudTrail `LookupEvents` for `elasticloadbalancing.amazonaws.com`, attached to matching load balancer records as `dynamic.cloudtrail_events` and filtered to these event names:
+
+- listeners: `CreateListener`, `ModifyListener`, `DeleteListener`, `AddListenerCertificates`, `RemoveListenerCertificates`
+- rules: `CreateRule`, `ModifyRule`, `DeleteRule`, `SetRulePriorities`
+- load balancers: `DeleteLoadBalancer`
+
+Events with any other name are dropped, so a policy cannot see them even if its policy data lists the name.
+
+Calls that AWS refused (the event has an `errorCode`) are dropped too, because they changed nothing. An event whose JSON is missing or unreadable does not say whether AWS refused the call: a `DeleteLoadBalancer` event is then dropped, and the others are kept with an empty `user_identity_arn`.
+
+**Changed since 0.2.0:**
+
+- Refused calls no longer count as management events. A load balancer whose only event was a refused `ModifyListener` now gets `management_events_missing`, and one whose only recent event was refused can get `management_event_stale`. A refused call without a user identity no longer gives `management_event_unattributable`. This changes verdicts only with `require_management_audit_events` on, which is off by default.
+- Certificate and rule priority changes now count as management events. They can clear `management_events_missing` and `management_event_stale`, and one without a user identity can give `management_event_unattributable`. This too changes verdicts only with `require_management_audit_events` on.
+- Successful load balancer deletions now reach the policies. This is unlikely to change a verdict in practice: an event is attached only to a load balancer that AWS still lists, and a deleted one should no longer be listed. It can matter only for `elbv2_asset_disposal` with `require_disposal_audit_events` on, which is off by default.
+- An absent health check threshold is `null` and no longer turned into `0`. AWS is not known to leave one out, so no verdict is expected to change for real target groups. Its API model marks both thresholds as optional, so custom policies should still handle `null`.
 
 Out of scope:
 

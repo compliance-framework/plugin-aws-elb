@@ -76,13 +76,19 @@ type targetCollection struct {
 	errors        map[string][]CollectionError
 }
 
+// cloudTrailEventNames has to hold every event name the load balancer policies judge: an event
+// left out here looks to them as if it never happened.
 var cloudTrailEventNames = map[string]struct{}{
-	"CreateListener": {},
-	"ModifyListener": {},
-	"DeleteListener": {},
-	"CreateRule":     {},
-	"ModifyRule":     {},
-	"DeleteRule":     {},
+	"CreateListener":             {},
+	"ModifyListener":             {},
+	"DeleteListener":             {},
+	"AddListenerCertificates":    {},
+	"RemoveListenerCertificates": {},
+	"CreateRule":                 {},
+	"ModifyRule":                 {},
+	"DeleteRule":                 {},
+	"SetRulePriorities":          {},
+	"DeleteLoadBalancer":         {},
 }
 
 func (f *SDKClientFactory) ResolveTargets(ctx context.Context, cfg *PluginConfig) ([]ResolvedTarget, error) {
@@ -495,10 +501,20 @@ func (c *Collector) collectCloudTrailEvents(ctx context.Context, client CloudTra
 				continue
 			}
 			raw := aws.ToString(event.CloudTrailEvent)
+			details, readable := parseCloudTrailDetails(raw)
+			// CloudTrail records refused calls too, and those changed nothing.
+			if details.refused {
+				continue
+			}
+			// Without readable JSON a refusal cannot be ruled out, so a deletion proves nothing.
+			// Other events stay, without a user, which the policies report as unattributable.
+			if !readable && name == "DeleteLoadBalancer" {
+				continue
+			}
 			events = append(events, CloudTrailEvent{
 				EventName:       name,
 				EventTime:       formatTime(event.EventTime),
-				UserIdentityARN: userIdentityARN(raw),
+				UserIdentityARN: details.userARN,
 				Raw:             raw,
 				Resources:       cloudTrailResourceNames(event.Resources),
 			})
@@ -511,19 +527,33 @@ func (c *Collector) collectCloudTrailEvents(ctx context.Context, client CloudTra
 	return events, accumulated
 }
 
-func userIdentityARN(raw string) string {
-	if raw == "" {
-		return ""
+// cloudTrailDetails is what the collector reads from a CloudTrail event's JSON.
+type cloudTrailDetails struct {
+	userARN string
+	refused bool
+}
+
+// parseCloudTrailDetails reports false when raw is not a JSON object. It reads each member on its
+// own, so one of an unexpected type does not hide the others.
+func parseCloudTrailDetails(raw string) (cloudTrailDetails, bool) {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &members); err != nil || members == nil {
+		return cloudTrailDetails{}, false
 	}
-	var payload struct {
-		UserIdentity struct {
-			ARN string `json:"arn"`
-		} `json:"userIdentity"`
+	var details cloudTrailDetails
+	var identity struct {
+		ARN string `json:"arn"`
 	}
-	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
-		return ""
+	if err := json.Unmarshal(members["userIdentity"], &identity); err == nil {
+		details.userARN = identity.ARN
 	}
-	return payload.UserIdentity.ARN
+	// errorCode is there only when AWS refused the call or it failed.
+	switch string(members["errorCode"]) {
+	case "", "null", `""`:
+	default:
+		details.refused = true
+	}
+	return details, true
 }
 
 func cloudTrailResourceNames(resources []cloudtrailtypes.Resource) []string {
