@@ -1,0 +1,2 @@
+lisa-addressed:
+- input_test.go: the two-port test loops over a table of port and state in place of a map literal lookup.
