@@ -229,9 +229,10 @@ Calls that AWS refused (the event has an `errorCode`) are dropped too, because t
 
 **Changed verdicts since 0.2.0:**
 
-- Refused calls no longer count. With management audit enforcement on, a load balancer whose only events are refused calls gets `management_events_missing`, and one whose only recent events are refused calls can get `management_event_stale`.
-- Certificate and rule priority changes now count. One without a user identity can give `management_event_unattributable`.
-- A missing health check threshold is `null` in place of `0`, so a target group without an unhealthy threshold no longer passes.
+- Refused calls no longer count as management events. A load balancer whose only event was a refused `ModifyListener` now gets `management_events_missing`, and one whose only recent event was refused can get `management_event_stale`. A refused call without a user identity no longer gives `management_event_unattributable`. This changes verdicts only with `require_management_audit_events` on, which is off by default.
+- Certificate and rule priority changes now count as management events. They can clear `management_events_missing` and `management_event_stale`, and one without a user identity can give `management_event_unattributable`. This too changes verdicts only with `require_management_audit_events` on.
+- Successful load balancer deletions now reach the policies. A load balancer that is neither active nor provisioning, such as a failed one, and has such an event now passes `elbv2_asset_disposal`, where it got `disposal_process_unverified`. This changes verdicts only with `require_disposal_audit_events` on, which is off by default.
+- A health check threshold that AWS did not send is `null` in place of `0`. A target group without a healthy threshold still fails, but with `health_check_thresholds_missing` in place of `healthy_threshold_too_low`. One without an unhealthy threshold passed that check and now fails with `health_check_thresholds_missing`. Custom policies that expect a number have to handle `null`.
 
 Out of scope:
 
